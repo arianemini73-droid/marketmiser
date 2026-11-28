@@ -182,28 +182,26 @@ app.get("/", (req, res) => {
 // TEST DATABASE
 // ==============================
 
+
 app.get("/test-db", async (req, res) => {
-
     try {
-
         const [result] = await db.query("SELECT 1 AS test");
 
         return res.json({
             message: "Database connected successfully!",
             result
         });
-
     } catch (error) {
-
-        console.error("Database error:", error);
+        console.error("MYSQL ERROR:", error);
 
         return res.status(500).json({
-            message: "Database connection failed!"
+            message: "Database connection failed!",
+            error: error.message,
+            code: error.code
         });
-
     }
-
 });
+
 
 // ==============================
 // REGISTER
