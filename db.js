@@ -1,11 +1,16 @@
-
 const mysql = require("mysql2/promise");
 
+console.log("MYSQL CONFIG:", {
+    host: process.env.DB_HOST,
+    user: process.env.DB_USER,
+    database: process.env.DB_NAME
+});
+
 const db = mysql.createPool({
-    host: process.env.DB_HOST || "localhost",
-    user: process.env.DB_USER || "u401308408_market",
-    password: process.env.DB_PASSWORD || "MiSeRmArKeT1",
-    database: process.env.DB_NAME || "u401308408_misermarket",
+    host: process.env.DB_HOST,
+    user: process.env.DB_USER,
+    password: process.env.DB_PASSWORD,
+    database: process.env.DB_NAME,
     waitForConnections: true,
     connectionLimit: 10,
     queueLimit: 0
