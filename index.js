@@ -1,10 +1,8 @@
-
 const path = require("path");
 
 require("dotenv").config({
     path: path.join(__dirname, ".env")
 });
-
 console.log("JWT_SECRET:", !!process.env.JWT_SECRET);
 console.log("GOOGLE_CLIENT_ID:", !!process.env.GOOGLE_CLIENT_ID);
 
@@ -28,38 +26,25 @@ const app = express();
 // ==============================
 
 app.use(cors({
-    origin: [
-        "http://localhost:5173",
-        "https://misermarket.store",
-        "https://www.misermarket.store"
-    ],
-    credentials: true
+    origin: "http://localhost:5173"
 }));
 
 app.use(express.json());
+
 app.use(express.urlencoded({ extended: true }));
 
-// ==============================
-// UPLOADS CONFIGURATION
-// ==============================
-
-const uploadsDirectory = path.join(
-    __dirname,
-    "uploads",
-    "listings"
-);
+// Create uploads folder automatically
+const uploadsDirectory = path.join(__dirname, "uploads", "listings");
 
 fs.mkdirSync(uploadsDirectory, { recursive: true });
 
+// Make uploaded files publicly accessible
 app.use(
     "/uploads",
     express.static(path.join(__dirname, "uploads"))
 );
 
-// ==============================
-// GOOGLE AUTHENTICATION
-// ==============================
-
+// Google Authentication
 const googleClient = new OAuth2Client(
     process.env.GOOGLE_CLIENT_ID
 );
@@ -75,9 +60,8 @@ const storage = multer.diskStorage({
     },
 
     filename: (req, file, callback) => {
-        const extension = path.extname(
-            file.originalname
-        ).toLowerCase();
+
+        const extension = path.extname(file.originalname).toLowerCase();
 
         const uniqueName =
             `${Date.now()}-${crypto.randomUUID()}${extension}`;
@@ -88,13 +72,18 @@ const storage = multer.diskStorage({
 });
 
 const allowedMimeTypes = [
+
+    // Images
     "image/jpeg",
     "image/png",
     "image/webp",
     "image/gif",
+
+    // Videos
     "video/mp4",
     "video/webm",
     "video/quicktime"
+
 ];
 
 const upload = multer({
@@ -102,7 +91,7 @@ const upload = multer({
     storage,
 
     limits: {
-        fileSize: 50 * 1024 * 1024,
+        fileSize: 50 * 1024 * 1024, // 50 MB per file
         files: 10
     },
 
@@ -113,9 +102,7 @@ const upload = multer({
         }
 
         callback(
-            new Error(
-                "Only JPG, PNG, WEBP, GIF, MP4 and WEBM files are allowed!"
-            )
+            new Error("Only JPG, PNG, WEBP, GIF, MP4 and WEBM files are allowed!")
         );
 
     }
@@ -123,7 +110,7 @@ const upload = multer({
 });
 
 // ==============================
-// HELPER FUNCTIONS
+// HELPER: DELETE UPLOADED FILES
 // ==============================
 
 const deleteUploadedFiles = (files = []) => {
@@ -132,37 +119,8 @@ const deleteUploadedFiles = (files = []) => {
 
         fs.unlink(file.path, error => {
 
-            if (error && error.code !== "ENOENT") {
-                console.error(
-                    "File deletion error:",
-                    error.message
-                );
-            }
-
-        });
-
-    });
-
-};
-
-const deleteListingMediaFiles = (media = []) => {
-
-    media.forEach(item => {
-
-        const filename = path.basename(item.file_path);
-
-        const filePath = path.join(
-            uploadsDirectory,
-            filename
-        );
-
-        fs.unlink(filePath, error => {
-
-            if (error && error.code !== "ENOENT") {
-                console.error(
-                    "Media deletion error:",
-                    error.message
-                );
+            if (error) {
+                console.error("File deletion error:", error.message);
             }
 
         });
@@ -178,6 +136,7 @@ const deleteListingMediaFiles = (media = []) => {
 const authenticateToken = (req, res, next) => {
 
     const authHeader = req.headers.authorization;
+
     const token = authHeader?.split(" ")[1];
 
     if (!token) {
@@ -223,30 +182,26 @@ app.get("/", (req, res) => {
 // TEST DATABASE
 // ==============================
 
+
 app.get("/test-db", async (req, res) => {
-
     try {
-
-        const [result] = await db.query(
-            "SELECT 1 AS test"
-        );
+        const [result] = await db.query("SELECT 1 AS test");
 
         return res.json({
             message: "Database connected successfully!",
             result
         });
-
     } catch (error) {
-
-        console.error("Database error:", error);
+        console.error("MYSQL ERROR:", error);
 
         return res.status(500).json({
-            message: "Database connection failed!"
+            message: "Database connection failed!",
+            error: error.message,
+            code: error.code
         });
-
     }
-
 });
+
 
 // ==============================
 // REGISTER
@@ -293,10 +248,7 @@ app.post("/register", async (req, res) => {
             });
         }
 
-        const hashedPassword = await bcrypt.hash(
-            password,
-            12
-        );
+        const hashedPassword = await bcrypt.hash(password, 12);
 
         const [result] = await db.query(
             `
@@ -449,8 +401,11 @@ app.post("/auth/google", async (req, res) => {
         }
 
         const ticket = await googleClient.verifyIdToken({
+
             idToken: credential,
+
             audience: process.env.GOOGLE_CLIENT_ID
+
         });
 
         const payload = ticket.getPayload();
@@ -539,10 +494,7 @@ app.post("/auth/google", async (req, res) => {
 
     } catch (error) {
 
-        console.error(
-            "Google authentication error:",
-            error
-        );
+        console.error("Google authentication error:", error);
 
         return res.status(401).json({
             message: "Google authentication failed!"
@@ -581,6 +533,7 @@ app.post(
                 currency
             } = req.body;
 
+            // Validate required fields
             const requiredFields = [
                 firstName,
                 lastName,
@@ -595,11 +548,7 @@ app.post(
                 currency
             ];
 
-            if (
-                requiredFields.some(
-                    value => !String(value || "").trim()
-                )
-            ) {
+            if (requiredFields.some(value => !String(value || "").trim())) {
 
                 deleteUploadedFiles(files);
 
@@ -609,10 +558,7 @@ app.post(
 
             }
 
-            if (
-                Number.isNaN(Number(price)) ||
-                Number(price) < 0
-            ) {
+            if (Number.isNaN(Number(price)) || Number(price) < 0) {
 
                 deleteUploadedFiles(files);
 
@@ -630,6 +576,7 @@ app.post(
 
             }
 
+            // Prepare listing data
             const listingData = [
 
                 req.user.id,
@@ -652,6 +599,7 @@ app.post(
 
             ];
 
+            // Save listing in database
             const [listingResult] = await db.query(
                 `
                 INSERT INTO listings (
@@ -676,6 +624,7 @@ app.post(
 
             const listingId = listingResult.insertId;
 
+            // Save media in database
             for (const file of files) {
 
                 const filePath =
@@ -719,6 +668,7 @@ app.post(
 
             console.error("Create listing error:", error);
 
+            // Remove uploaded files if saving failed
             deleteUploadedFiles(files);
 
             return res.status(500).json({
@@ -750,9 +700,7 @@ app.get("/api/listings", async (req, res) => {
 
         const listingIds = listings.map(item => item.id);
 
-        const placeholders = listingIds
-            .map(() => "?")
-            .join(",");
+        const placeholders = listingIds.map(() => "?").join(",");
 
         const [media] = await db.query(
             `
@@ -776,15 +724,21 @@ app.get("/api/listings", async (req, res) => {
             }
 
             mediaMap.get(file.listing_id).push({
+
                 file_path: file.file_path,
+
                 file_type: file.file_type
+
             });
 
         });
 
         const result = listings.map(listing => ({
+
             ...listing,
+
             media: mediaMap.get(listing.id) || []
+
         }));
 
         return res.json(result);
@@ -800,550 +754,6 @@ app.get("/api/listings", async (req, res) => {
     }
 
 });
-
-// ==============================
-// GET MY LISTINGS
-// ==============================
-
-app.get(
-    "/api/listings/my",
-    authenticateToken,
-    async (req, res) => {
-
-        try {
-
-            const userId = req.user.id;
-
-            const [rows] = await db.query(
-                `
-                SELECT
-                    l.*,
-                    lm.file_path,
-                    lm.file_type,
-                    lm.original_name,
-                    (
-                        SELECT COUNT(*)
-                        FROM listing_views lv
-                        WHERE lv.listing_id = l.id
-                    ) AS views
-                FROM listings l
-                LEFT JOIN listing_media lm
-                    ON l.id = lm.listing_id
-                WHERE l.user_id = ?
-                ORDER BY l.created_at DESC
-                `,
-                [userId]
-            );
-
-            const listingsMap = {};
-
-            rows.forEach(row => {
-
-                if (!listingsMap[row.id]) {
-
-                    listingsMap[row.id] = {
-                        ...row,
-                        views: Number(row.views || 0),
-                        media: []
-                    };
-
-                    delete listingsMap[row.id].file_path;
-                    delete listingsMap[row.id].file_type;
-                    delete listingsMap[row.id].original_name;
-
-                }
-
-                if (row.file_path) {
-
-                    listingsMap[row.id].media.push({
-                        file_path: row.file_path,
-                        file_type: row.file_type,
-                        original_name: row.original_name
-                    });
-
-                }
-
-            });
-
-            return res.json({
-                success: true,
-                listings: Object.values(listingsMap)
-            });
-
-        } catch (error) {
-
-            console.error(
-                "Gabim gjatë marrjes së shpalljeve:",
-                error
-            );
-
-            return res.status(500).json({
-                success: false,
-                message: "Gabim gjatë marrjes së shpalljeve"
-            });
-
-        }
-
-    }
-);
-
-// ==============================
-// COUNT LISTING VIEWS
-// ==============================
-
-app.post("/api/listings/:id/view", async (req, res) => {
-
-    try {
-
-        const listingId = Number(req.params.id);
-        const { visitorId } = req.body;
-
-        if (
-            !Number.isInteger(listingId) ||
-            listingId <= 0 ||
-            typeof visitorId !== "string" ||
-            !/^[a-zA-Z0-9-]{10,100}$/.test(visitorId)
-        ) {
-            return res.status(400).json({
-                message: "Invalid view data!"
-            });
-        }
-
-        const [result] = await db.query(
-            `
-            INSERT INTO listing_views
-            (listing_id, visitor_id)
-            SELECT id, ?
-            FROM listings
-            WHERE id = ?
-            `,
-            [visitorId, listingId]
-        );
-
-        return res.json({
-            counted: result.affectedRows > 0
-        });
-
-    } catch (error) {
-
-        console.error("View tracking error:", error);
-
-        return res.status(500).json({
-            message: "Failed to track view."
-        });
-
-    }
-
-});
-
-// ==============================
-// UPDATE LISTING + DELETE MEDIA
-// ==============================
-
-app.put(
-    "/api/listings/:id",
-    authenticateToken,
-    upload.array("media", 10),
-    async (req, res) => {
-
-        const uploadedFiles = req.files || [];
-
-        try {
-
-            const listingId = Number(req.params.id);
-            const userId = req.user.id;
-
-            if (
-                !Number.isInteger(listingId) ||
-                listingId <= 0
-            ) {
-
-                deleteUploadedFiles(uploadedFiles);
-
-                return res.status(400).json({
-                    success: false,
-                    message: "ID e shpalljes nuk është valide."
-                });
-
-            }
-
-            // Check ownership
-            const [listings] = await db.query(
-                `
-                SELECT id
-                FROM listings
-                WHERE id = ? AND user_id = ?
-                `,
-                [listingId, userId]
-            );
-
-            if (listings.length === 0) {
-
-                deleteUploadedFiles(uploadedFiles);
-
-                return res.status(404).json({
-                    success: false,
-                    message: "Shpallja nuk u gjet ose nuk të takon ty."
-                });
-
-            }
-
-            // Read media paths to remove
-            let removedMedia = [];
-
-            if (req.body.removedMedia) {
-
-                try {
-
-                    removedMedia = JSON.parse(
-                        req.body.removedMedia
-                    );
-
-                } catch (error) {
-
-                    deleteUploadedFiles(uploadedFiles);
-
-                    return res.status(400).json({
-                        success: false,
-                        message: "Lista e mediave për fshirje nuk është valide."
-                    });
-
-                }
-
-            }
-
-            if (
-                !Array.isArray(removedMedia) ||
-                !removedMedia.every(
-                    item => typeof item === "string"
-                )
-            ) {
-
-                deleteUploadedFiles(uploadedFiles);
-
-                return res.status(400).json({
-                    success: false,
-                    message: "Të dhënat e mediave nuk janë valide."
-                });
-
-            }
-
-            removedMedia = [...new Set(removedMedia)];
-
-            // Get existing media
-            const [existingMedia] = await db.query(
-                `
-                SELECT file_path
-                FROM listing_media
-                WHERE listing_id = ?
-                `,
-                [listingId]
-            );
-
-            const existingPaths = new Set(
-                existingMedia.map(item => item.file_path)
-            );
-
-            // Only allow deletion of this listing's media
-            const pathsToDelete = removedMedia.filter(
-                filePath => existingPaths.has(filePath)
-            );
-
-            // Calculate final media count
-            const remainingCount =
-                existingMedia.length - pathsToDelete.length;
-
-            const finalMediaCount =
-                remainingCount + uploadedFiles.length;
-
-            if (finalMediaCount > 10) {
-
-                deleteUploadedFiles(uploadedFiles);
-
-                return res.status(400).json({
-                    success: false,
-                    message: "Mund të kesh maksimumi 10 foto/video për një shpallje."
-                });
-
-            }
-
-            if (finalMediaCount < 1) {
-
-                deleteUploadedFiles(uploadedFiles);
-
-                return res.status(400).json({
-                    success: false,
-                    message: "Shpallja duhet të ketë të paktën një foto ose video."
-                });
-
-            }
-
-            // Listing fields
-            const {
-                firstName,
-                lastName,
-                phone,
-                email,
-                country,
-                city,
-                address,
-                title,
-                category,
-                description,
-                price,
-                currency
-            } = req.body;
-
-            if (
-                !firstName?.trim() ||
-                !lastName?.trim() ||
-                !phone?.trim() ||
-                !email?.trim() ||
-                !country?.trim() ||
-                !title?.trim() ||
-                !category?.trim() ||
-                !description?.trim() ||
-                price === undefined ||
-                price === "" ||
-                !currency?.trim()
-            ) {
-
-                deleteUploadedFiles(uploadedFiles);
-
-                return res.status(400).json({
-                    success: false,
-                    message: "Plotëso të gjitha fushat e detyrueshme."
-                });
-
-            }
-
-            if (
-                !Number.isFinite(Number(price)) ||
-                Number(price) < 0
-            ) {
-
-                deleteUploadedFiles(uploadedFiles);
-
-                return res.status(400).json({
-                    success: false,
-                    message: "Çmimi nuk është valid."
-                });
-
-            }
-
-            // Update listing information
-            await db.query(
-                `
-                UPDATE listings SET
-                    first_name = ?,
-                    last_name = ?,
-                    phone = ?,
-                    email = ?,
-                    country = ?,
-                    city = ?,
-                    address = ?,
-                    title = ?,
-                    category = ?,
-                    description = ?,
-                    price = ?,
-                    currency = ?
-                WHERE id = ? AND user_id = ?
-                `,
-                [
-                    firstName.trim(),
-                    lastName.trim(),
-                    phone.trim(),
-                    email.trim().toLowerCase(),
-                    country.trim(),
-                    city?.trim() || null,
-                    address?.trim() || "",
-                    title.trim(),
-                    category.trim(),
-                    description.trim(),
-                    Number(price),
-                    currency.trim(),
-                    listingId,
-                    userId
-                ]
-            );
-
-            // Delete selected media from database
-            if (pathsToDelete.length > 0) {
-
-                const placeholders = pathsToDelete
-                    .map(() => "?")
-                    .join(",");
-
-                await db.query(
-                    `
-                    DELETE FROM listing_media
-                    WHERE listing_id = ?
-                    AND file_path IN (${placeholders})
-                    `,
-                    [
-                        listingId,
-                        ...pathsToDelete
-                    ]
-                );
-
-            }
-
-            // Delete physical media files
-            deleteListingMediaFiles(
-                pathsToDelete.map(file_path => ({ file_path }))
-            );
-
-            // Add new media
-            if (uploadedFiles.length > 0) {
-
-                const mediaValues = uploadedFiles.map(file => [
-                    listingId,
-                    `/uploads/listings/${file.filename}`,
-                    file.mimetype.startsWith("video/")
-                        ? "video"
-                        : "image",
-                    file.originalname
-                ]);
-
-                await db.query(
-                    `
-                    INSERT INTO listing_media
-                    (
-                        listing_id,
-                        file_path,
-                        file_type,
-                        original_name
-                    )
-                    VALUES ?
-                    `,
-                    [mediaValues]
-                );
-
-            }
-
-            return res.json({
-
-                success: true,
-
-                message: "Shpallja u përditësua me sukses!",
-
-                removedMediaCount: pathsToDelete.length,
-
-                addedMediaCount: uploadedFiles.length,
-
-                totalMedia: finalMediaCount
-
-            });
-
-        } catch (error) {
-
-            console.error("Edit listing error:", error);
-
-            deleteUploadedFiles(uploadedFiles);
-
-            return res.status(500).json({
-                success: false,
-                message: "Ndodhi një gabim gjatë përditësimit."
-            });
-
-        }
-
-    }
-);
-
-// ==============================
-// DELETE LISTING
-// ==============================
-
-app.delete(
-    "/api/listings/:id",
-    authenticateToken,
-    async (req, res) => {
-
-        try {
-
-            const listingId = Number(req.params.id);
-            const userId = req.user.id;
-
-            if (
-                !Number.isInteger(listingId) ||
-                listingId <= 0
-            ) {
-                return res.status(400).json({
-                    success: false,
-                    message: "ID e shpalljes nuk është valide."
-                });
-            }
-
-            // Check ownership
-            const [listings] = await db.query(
-                `
-                SELECT id
-                FROM listings
-                WHERE id = ? AND user_id = ?
-                `,
-                [listingId, userId]
-            );
-
-            if (listings.length === 0) {
-                return res.status(404).json({
-                    success: false,
-                    message: "Shpallja nuk u gjet."
-                });
-            }
-
-            // Get media before deleting
-            const [media] = await db.query(
-                `
-                SELECT file_path
-                FROM listing_media
-                WHERE listing_id = ?
-                `,
-                [listingId]
-            );
-
-            // Delete media records
-            await db.query(
-                "DELETE FROM listing_media WHERE listing_id = ?",
-                [listingId]
-            );
-
-            // Delete views
-            await db.query(
-                "DELETE FROM listing_views WHERE listing_id = ?",
-                [listingId]
-            );
-
-            // Delete listing
-            await db.query(
-                `
-                DELETE FROM listings
-                WHERE id = ? AND user_id = ?
-                `,
-                [listingId, userId]
-            );
-
-            // Delete physical media files
-            deleteListingMediaFiles(media);
-
-            return res.json({
-                success: true,
-                message: "Shpallja u fshi me sukses!"
-            });
-
-        } catch (error) {
-
-            console.error("Delete listing error:", error);
-
-            return res.status(500).json({
-                success: false,
-                message: "Ndodhi një gabim gjatë fshirjes."
-            });
-
-        }
-
-    }
-);
 
 // ==============================
 // MULTER ERROR HANDLER
@@ -1385,6 +795,354 @@ app.use((error, req, res, next) => {
 
 });
 
+
+
+app.get('/api/listings/my', authenticateToken, async (req, res) => {
+    try {
+        const userId = req.user.id;
+
+        const [rows] = await db.query(
+            `SELECT
+                l.*,
+                lm.file_path,
+                lm.file_type,
+                lm.original_name,
+                (
+                    SELECT COUNT(*)
+                    FROM listing_views lv
+                    WHERE lv.listing_id = l.id
+                ) AS views
+            FROM listings l
+            LEFT JOIN listing_media lm
+                ON l.id = lm.listing_id
+            WHERE l.user_id = ?
+            ORDER BY l.created_at DESC`,
+            [userId]
+        );
+
+        const listingsMap = {};
+
+        rows.forEach(row => {
+            if (!listingsMap[row.id]) {
+                listingsMap[row.id] = {
+                    ...row,
+                    views: Number(row.views || 0),
+                    media: []
+                };
+
+                delete listingsMap[row.id].file_path;
+                delete listingsMap[row.id].file_type;
+                delete listingsMap[row.id].original_name;
+            }
+
+            if (row.file_path) {
+                listingsMap[row.id].media.push({
+                    file_path: row.file_path,
+                    file_type: row.file_type,
+                    original_name: row.original_name
+                });
+            }
+        });
+
+        return res.json({
+            success: true,
+            listings: Object.values(listingsMap)
+        });
+
+    } catch (error) {
+        console.error(
+            'Gabim gjatë marrjes së shpalljeve:',
+            error
+        );
+
+        return res.status(500).json({
+            success: false,
+            message: 'Gabim gjatë marrjes së shpalljeve'
+        });
+    }
+});
+
+
+app.post("/api/listings/:id/view", async (req, res) => {
+    try {
+        const listingId = Number(req.params.id);
+        const { visitorId } = req.body;
+
+        if (
+            !Number.isInteger(listingId) ||
+            listingId <= 0 ||
+            typeof visitorId !== "string" ||
+            !/^[a-zA-Z0-9-]{10,100}$/.test(visitorId)
+        ) {
+            return res.status(400).json({
+                message: "Invalid view data!"
+            });
+        }
+
+        const [result] = await db.query(
+            `INSERT INTO listing_views
+            (listing_id, visitor_id)
+            SELECT id, ?
+            FROM listings
+            WHERE id = ?`,
+            [visitorId, listingId]
+        );
+
+        return res.json({
+            counted: result.affectedRows > 0
+        });
+
+    } catch (error) {
+        console.error("View tracking error:", error);
+
+        return res.status(500).json({
+            message: "Failed to track view."
+        });
+    }
+});
+
+
+app.put('/api/listings/:id', authenticateToken, upload.array('media', 10), async (req, res) => {
+    const uploadedFiles = req.files || [];
+
+    try {
+        const listingId = Number(req.params.id);
+        const userId = req.user.id;
+
+        if (!Number.isInteger(listingId) || listingId <= 0) {
+            deleteUploadedFiles(uploadedFiles);
+            return res.status(400).json({
+                success: false,
+                message: 'ID e shpalljes nuk është valide.'
+            });
+        }
+
+        // Kontrollo pronësinë e shpalljes
+        const [listing] = await db.query(
+            'SELECT id FROM listings WHERE id = ? AND user_id = ?',
+            [listingId, userId]
+        );
+
+        if (listing.length === 0) {
+            deleteUploadedFiles(uploadedFiles);
+            return res.status(404).json({
+                success: false,
+                message: 'Shpallja nuk u gjet ose nuk të takon ty.'
+            });
+        }
+
+        // Kontrollo numrin e mediave ekzistuese
+        const [mediaCount] = await db.query(
+            'SELECT COUNT(*) AS total FROM listing_media WHERE listing_id = ?',
+            [listingId]
+        );
+
+        if (Number(mediaCount[0].total) + uploadedFiles.length > 10) {
+            deleteUploadedFiles(uploadedFiles);
+
+            return res.status(400).json({
+                success: false,
+                message: 'Mund të kesh maksimumi 10 foto/video për një shpallje.'
+            });
+        }
+
+        const {
+            firstName,
+            lastName,
+            phone,
+            email,
+            country,
+            city,
+            address,
+            title,
+            category,
+            description,
+            price,
+            currency
+        } = req.body;
+
+        if (
+            !firstName ||
+            !lastName ||
+            !phone ||
+            !email ||
+            !country ||
+            !city ||
+            !title ||
+            !category ||
+            !description ||
+            price === undefined ||
+            price === '' ||
+            !currency
+        ) {
+            deleteUploadedFiles(uploadedFiles);
+
+            return res.status(400).json({
+                success: false,
+                message: 'Plotëso të gjitha fushat e detyrueshme.'
+            });
+        }
+
+        if (!Number.isFinite(Number(price)) || Number(price) < 0) {
+            deleteUploadedFiles(uploadedFiles);
+
+            return res.status(400).json({
+                success: false,
+                message: 'Çmimi nuk është valid.'
+            });
+        }
+
+        // Përditëso të dhënat e shpalljes
+        await db.query(
+            `UPDATE listings SET
+                first_name = ?,
+                last_name = ?,
+                phone = ?,
+                email = ?,
+                country = ?,
+                city = ?,
+                address = ?,
+                title = ?,
+                category = ?,
+                description = ?,
+                price = ?,
+                currency = ?
+            WHERE id = ? AND user_id = ?`,
+            [
+                firstName,
+                lastName,
+                phone,
+                email,
+                country,
+                city,
+                address || '',
+                title,
+                category,
+                description,
+                Number(price),
+                currency,
+                listingId,
+                userId
+            ]
+        );
+
+        // Shto mediat e reja pa i fshirë ato ekzistuese
+        if (uploadedFiles.length > 0) {
+            const mediaValues = uploadedFiles.map(file => [
+                listingId,
+                `/uploads/listings/${file.filename}`,
+                file.mimetype.startsWith('video/') ? 'video' : 'image',
+                file.originalname
+            ]);
+
+            await db.query(
+                `INSERT INTO listing_media
+                (listing_id, file_path, file_type, original_name)
+                VALUES ?`,
+                [mediaValues]
+            );
+        }
+
+        return res.json({
+            success: true,
+            message: 'Shpallja u përditësua me sukses!'
+        });
+
+    } catch (error) {
+        console.error('Edit listing error:', error);
+
+        deleteUploadedFiles(uploadedFiles);
+
+        return res.status(500).json({
+            success: false,
+            message: 'Ndodhi një gabim gjatë përditësimit.'
+        });
+    }
+});
+
+
+app.delete('/api/listings/:id', authenticateToken, async (req, res) => {
+    try {
+        const listingId = Number(req.params.id);
+        const userId = req.user.id;
+
+        if (!Number.isInteger(listingId) || listingId <= 0) {
+            return res.status(400).json({
+                success: false,
+                message: 'ID e shpalljes nuk është valide.'
+            });
+        }
+
+        // Kontrollo nëse shpallja i takon përdoruesit
+        const [listing] = await db.query(
+            'SELECT id FROM listings WHERE id = ? AND user_id = ?',
+            [listingId, userId]
+        );
+
+        if (listing.length === 0) {
+            return res.status(404).json({
+                success: false,
+                message: 'Shpallja nuk u gjet.'
+            });
+        }
+
+        // Merr fotot dhe videot para fshirjes
+        const [media] = await db.query(
+            'SELECT file_path FROM listing_media WHERE listing_id = ?',
+            [listingId]
+        );
+
+        // Fshiji rekordet e mediave dhe views
+        await db.query(
+            'DELETE FROM listing_media WHERE listing_id = ?',
+            [listingId]
+        );
+
+        await db.query(
+            'DELETE FROM listing_views WHERE listing_id = ?',
+            [listingId]
+        );
+
+        // Fshije shpalljen
+        await db.query(
+            'DELETE FROM listings WHERE id = ? AND user_id = ?',
+            [listingId, userId]
+        );
+
+        // Fshiji edhe skedarët fizikë
+        media.forEach(item => {
+            const filename = path.basename(item.file_path);
+            const filePath = path.join(
+                __dirname,
+                'uploads',
+                'listings',
+                filename
+            );
+
+            fs.unlink(filePath, err => {
+                if (err && err.code !== 'ENOENT') {
+                    console.error('Media delete error:', err);
+                }
+            });
+        });
+
+        return res.json({
+            success: true,
+            message: 'Shpallja u fshi me sukses!'
+        });
+
+    } catch (error) {
+        console.error('Delete listing error:', error);
+
+        return res.status(500).json({
+            success: false,
+            message: 'Ndodhi një gabim gjatë fshirjes.'
+        });
+    }
+});
+
+
+
 // ==============================
 // START SERVER
 // ==============================
@@ -1394,7 +1152,7 @@ const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
 
     console.log(
-        `Misermarket server running on port ${PORT}`
+        `MiserMarket server running on port ${PORT}`
     );
 
 });
