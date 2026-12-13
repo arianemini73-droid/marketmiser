@@ -902,163 +902,269 @@ app.post("/api/listings/:id/view", async (req, res) => {
 });
 
 
-app.put('/api/listings/:id', authenticateToken, upload.array('media', 10), async (req, res) => {
-    const uploadedFiles = req.files || [];
+app.put(
+    '/api/listings/:id',
+    authenticateToken,
+    upload.array('media', 10),
+    async (req, res) => {
+        const uploadedFiles = req.files || [];
 
-    try {
-        const listingId = Number(req.params.id);
-        const userId = req.user.id;
+        try {
+            const listingId = Number(req.params.id);
+            const userId = req.user.id;
 
-        if (!Number.isInteger(listingId) || listingId <= 0) {
-            deleteUploadedFiles(uploadedFiles);
-            return res.status(400).json({
-                success: false,
-                message: 'ID e shpalljes nuk është valide.'
-            });
-        }
+            if (!Number.isInteger(listingId) || listingId <= 0) {
+                deleteUploadedFiles(uploadedFiles);
 
-        // Kontrollo pronësinë e shpalljes
-        const [listing] = await db.query(
-            'SELECT id FROM listings WHERE id = ? AND user_id = ?',
-            [listingId, userId]
-        );
+                return res.status(400).json({
+                    success: false,
+                    message: 'ID e shpalljes nuk është valide.'
+                });
+            }
 
-        if (listing.length === 0) {
-            deleteUploadedFiles(uploadedFiles);
-            return res.status(404).json({
-                success: false,
-                message: 'Shpallja nuk u gjet ose nuk të takon ty.'
-            });
-        }
+            // Kontrollo pronësinë e shpalljes
+            const [listing] = await db.query(
+                'SELECT id FROM listings WHERE id = ? AND user_id = ?',
+                [listingId, userId]
+            );
 
-        // Kontrollo numrin e mediave ekzistuese
-        const [mediaCount] = await db.query(
-            'SELECT COUNT(*) AS total FROM listing_media WHERE listing_id = ?',
-            [listingId]
-        );
+            if (listing.length === 0) {
+                deleteUploadedFiles(uploadedFiles);
 
-        if (Number(mediaCount[0].total) + uploadedFiles.length > 10) {
-            deleteUploadedFiles(uploadedFiles);
+                return res.status(404).json({
+                    success: false,
+                    message: 'Shpallja nuk u gjet ose nuk të takon ty.'
+                });
+            }
 
-            return res.status(400).json({
-                success: false,
-                message: 'Mund të kesh maksimumi 10 foto/video për një shpallje.'
-            });
-        }
+            // Merr listën e mediave që përdoruesi dëshiron t'i fshijë
+            let removeMedia = [];
 
-        const {
-            firstName,
-            lastName,
-            phone,
-            email,
-            country,
-            city,
-            address,
-            title,
-            category,
-            description,
-            price,
-            currency
-        } = req.body;
+            try {
+                removeMedia = req.body.removeMedia
+                    ? JSON.parse(req.body.removeMedia)
+                    : [];
+            } catch {
+                deleteUploadedFiles(uploadedFiles);
 
-        if (
-            !firstName ||
-            !lastName ||
-            !phone ||
-            !email ||
-            !country ||
-            !city ||
-            !title ||
-            !category ||
-            !description ||
-            price === undefined ||
-            price === '' ||
-            !currency
-        ) {
-            deleteUploadedFiles(uploadedFiles);
+                return res.status(400).json({
+                    success: false,
+                    message: 'Lista e mediave për fshirje nuk është valide.'
+                });
+            }
 
-            return res.status(400).json({
-                success: false,
-                message: 'Plotëso të gjitha fushat e detyrueshme.'
-            });
-        }
+            if (
+                !Array.isArray(removeMedia) ||
+                !removeMedia.every(
+                    item => typeof item === 'string' && item.startsWith('/uploads/listings/')
+                )
+            ) {
+                deleteUploadedFiles(uploadedFiles);
 
-        if (!Number.isFinite(Number(price)) || Number(price) < 0) {
-            deleteUploadedFiles(uploadedFiles);
+                return res.status(400).json({
+                    success: false,
+                    message: 'Të dhënat e mediave nuk janë valide.'
+                });
+            }
 
-            return res.status(400).json({
-                success: false,
-                message: 'Çmimi nuk është valid.'
-            });
-        }
+            // Kontrollo që çdo media që kërkohet të fshihet
+            // i përket pikërisht kësaj shpalljeje
+            let mediaToDelete = [];
 
-        // Përditëso të dhënat e shpalljes
-        await db.query(
-            `UPDATE listings SET
-                first_name = ?,
-                last_name = ?,
-                phone = ?,
-                email = ?,
-                country = ?,
-                city = ?,
-                address = ?,
-                title = ?,
-                category = ?,
-                description = ?,
-                price = ?,
-                currency = ?
-            WHERE id = ? AND user_id = ?`,
-            [
+            if (removeMedia.length > 0) {
+                const uniquePaths = [...new Set(removeMedia)];
+                const placeholders = uniquePaths.map(() => '?').join(',');
+
+                const [existingMedia] = await db.query(
+                    `SELECT file_path
+                     FROM listing_media
+                     WHERE listing_id = ?
+                     AND file_path IN (${placeholders})`,
+                    [listingId, ...uniquePaths]
+                );
+
+                if (existingMedia.length !== uniquePaths.length) {
+                    deleteUploadedFiles(uploadedFiles);
+
+                    return res.status(400).json({
+                        success: false,
+                        message: 'Një ose më shumë media nuk u gjetën në këtë shpallje.'
+                    });
+                }
+
+                mediaToDelete = existingMedia;
+            }
+
+            // Numëro mediat që do të mbesin pas fshirjes
+            const [mediaCount] = await db.query(
+                `SELECT COUNT(*) AS total
+                 FROM listing_media
+                 WHERE listing_id = ?`,
+                [listingId]
+            );
+
+            const remainingCount =
+                Number(mediaCount[0].total) - mediaToDelete.length;
+
+            if (remainingCount + uploadedFiles.length > 10) {
+                deleteUploadedFiles(uploadedFiles);
+
+                return res.status(400).json({
+                    success: false,
+                    message: 'Mund të kesh maksimumi 10 foto/video për një shpallje.'
+                });
+            }
+
+            // Kontrollo fushat
+            const {
                 firstName,
                 lastName,
                 phone,
                 email,
                 country,
                 city,
-                address || '',
+                address,
                 title,
                 category,
                 description,
-                Number(price),
-                currency,
-                listingId,
-                userId
-            ]
-        );
+                price,
+                currency
+            } = req.body;
 
-        // Shto mediat e reja pa i fshirë ato ekzistuese
-        if (uploadedFiles.length > 0) {
-            const mediaValues = uploadedFiles.map(file => [
-                listingId,
-                `/uploads/listings/${file.filename}`,
-                file.mimetype.startsWith('video/') ? 'video' : 'image',
-                file.originalname
-            ]);
+            if (
+                !firstName?.trim() ||
+                !lastName?.trim() ||
+                !phone?.trim() ||
+                !email?.trim() ||
+                !country?.trim() ||
+                !city?.trim() ||
+                !title?.trim() ||
+                !category?.trim() ||
+                !description?.trim() ||
+                price === undefined ||
+                price === '' ||
+                !currency?.trim()
+            ) {
+                deleteUploadedFiles(uploadedFiles);
 
+                return res.status(400).json({
+                    success: false,
+                    message: 'Plotëso të gjitha fushat e detyrueshme.'
+                });
+            }
+
+            if (!Number.isFinite(Number(price)) || Number(price) < 0) {
+                deleteUploadedFiles(uploadedFiles);
+
+                return res.status(400).json({
+                    success: false,
+                    message: 'Çmimi nuk është valid.'
+                });
+            }
+
+            // Përditëso të dhënat e shpalljes
             await db.query(
-                `INSERT INTO listing_media
-                (listing_id, file_path, file_type, original_name)
-                VALUES ?`,
-                [mediaValues]
+                `UPDATE listings SET
+                    first_name = ?,
+                    last_name = ?,
+                    phone = ?,
+                    email = ?,
+                    country = ?,
+                    city = ?,
+                    address = ?,
+                    title = ?,
+                    category = ?,
+                    description = ?,
+                    price = ?,
+                    currency = ?
+                WHERE id = ? AND user_id = ?`,
+                [
+                    firstName.trim(),
+                    lastName.trim(),
+                    phone.trim(),
+                    email.trim(),
+                    country.trim(),
+                    city.trim(),
+                    address.trim(),
+                    title.trim(),
+                    category.trim(),
+                    description.trim(),
+                    Number(price),
+                    currency.trim(),
+                    listingId,
+                    userId
+                ]
             );
+
+            // Fshiji mediat e zgjedhura nga databaza
+            if (mediaToDelete.length > 0) {
+                const pathsToDelete = mediaToDelete.map(item => item.file_path);
+                const placeholders = pathsToDelete.map(() => '?').join(',');
+
+                await db.query(
+                    `DELETE FROM listing_media
+                     WHERE listing_id = ?
+                     AND file_path IN (${placeholders})`,
+                    [listingId, ...pathsToDelete]
+                );
+
+                // Fshiji edhe skedarët fizikë nga serveri
+                mediaToDelete.forEach(item => {
+                    const filename = path.basename(item.file_path);
+
+                    // Sigurohu që po fshihet vetëm skedar nga uploads/listings
+                    if (filename && filename === item.file_path.split('/').pop()) {
+                        const filePath = path.join(
+                            uploadsDirectory,
+                            filename
+                        );
+
+                        fs.unlink(filePath, error => {
+                            if (error && error.code !== 'ENOENT') {
+                                console.error(
+                                    'Media delete error:',
+                                    error.message
+                                );
+                            }
+                        });
+                    }
+                });
+            }
+
+            // Shto fotot/videot e reja
+            if (uploadedFiles.length > 0) {
+                const mediaValues = uploadedFiles.map(file => [
+                    listingId,
+                    `/uploads/listings/${file.filename}`,
+                    file.mimetype.startsWith('video/') ? 'video' : 'image',
+                    file.originalname
+                ]);
+
+                await db.query(
+                    `INSERT INTO listing_media
+                    (listing_id, file_path, file_type, original_name)
+                    VALUES ?`,
+                    [mediaValues]
+                );
+            }
+
+            return res.json({
+                success: true,
+                message: 'Shpallja u përditësua me sukses!'
+            });
+
+        } catch (error) {
+            console.error('Edit listing error:', error);
+
+            deleteUploadedFiles(uploadedFiles);
+
+            return res.status(500).json({
+                success: false,
+                message: 'Ndodhi një gabim gjatë përditësimit.'
+            });
         }
-
-        return res.json({
-            success: true,
-            message: 'Shpallja u përditësua me sukses!'
-        });
-
-    } catch (error) {
-        console.error('Edit listing error:', error);
-
-        deleteUploadedFiles(uploadedFiles);
-
-        return res.status(500).json({
-            success: false,
-            message: 'Ndodhi një gabim gjatë përditësimit.'
-        });
     }
-});
+);
 
 
 app.delete('/api/listings/:id', authenticateToken, async (req, res) => {
